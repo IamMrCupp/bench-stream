@@ -437,6 +437,8 @@ def test_the_scene_shortcuts():
     got = {}
     folder = os.path.join(KDE, "applications")
     for name in sorted(os.listdir(folder)):
+        if not name.startswith("obs-scene-"):
+            continue  # e.g. the OBS launcher itself
         cp = configparser.ConfigParser(interpolation=None)
         cp.optionxform = str
         cp.read(os.path.join(folder, name))
