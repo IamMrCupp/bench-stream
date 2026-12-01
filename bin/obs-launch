@@ -1,0 +1,27 @@
+#!/bin/sh
+# Start OBS the way the bench needs it.
+#
+#   obs-launch [obs arguments]
+#
+# - X11 (XWayland): OBS's native Wayland mode has no browser docks, so Chat
+#   Reply, Stream Info and the Twitch docks disappear without this.
+# - OBS crashes on close on the bench (bench-stream#47). The next start then
+#   finds its leftover run marker and stops at "Crash or unclean shutdown
+#   detected". When OBS isn't already running, those markers are stale, so
+#   remove them first. While OBS is running they belong to it: leave them.
+set -eu
+
+# OBS_CONFIG_DIR is a test hook; OBS itself reads $XDG_CONFIG_HOME/obs-studio.
+CONF=${OBS_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/obs-studio}
+
+if ! pgrep -x obs >/dev/null 2>&1; then
+    for marker in "$CONF"/.sentinel/run_*; do
+        [ -e "$marker" ] || continue
+        # Never let cleanup stop OBS from starting.
+        rm -f -- "$marker" 2>/dev/null || :
+    done
+fi
+
+QT_QPA_PLATFORM=xcb
+export QT_QPA_PLATFORM
+exec "${OBS_BIN:-obs}" "$@"
