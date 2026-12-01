@@ -11,12 +11,14 @@
 #   remove them first. While OBS is running they belong to it: leave them.
 set -eu
 
-CONF=${OBS_CONFIG_DIR:-$HOME/.config/obs-studio}
+# OBS_CONFIG_DIR is a test hook; OBS itself reads $XDG_CONFIG_HOME/obs-studio.
+CONF=${OBS_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/obs-studio}
 
 if ! pgrep -x obs >/dev/null 2>&1; then
     for marker in "$CONF"/.sentinel/run_*; do
         [ -e "$marker" ] || continue
-        rm -f "$marker"
+        # Never let cleanup stop OBS from starting.
+        rm -f -- "$marker" 2>/dev/null || :
     done
 fi
 

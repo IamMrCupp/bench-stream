@@ -32,7 +32,9 @@ class ObsLaunch(unittest.TestCase):
         os.chmod(path, 0o755)
 
     def set_running(self, running):
-        self.write_tool("pgrep", "exit 0\n" if running else "exit 1\n")
+        # Answers "running" only to the exact call obs-launch must make.
+        code = 0 if running else 1
+        self.write_tool("pgrep", f'[ "$*" = "-x obs" ] || exit 2\nexit {code}\n')
 
     def marker(self, name):
         path = os.path.join(self.sentinel, name)
@@ -66,6 +68,10 @@ class ObsLaunch(unittest.TestCase):
 
     def test_obs_runs_under_x11_with_the_given_arguments(self):
         self.assertEqual(self.launch("--startstreaming", "x y"), "xcb|--startstreaming x y")
+
+    def test_a_marker_that_cannot_be_removed_still_starts_obs(self):
+        os.makedirs(os.path.join(self.sentinel, "run_dir"))
+        self.assertEqual(self.launch(), "xcb|")
 
     def test_no_sentinel_folder_is_fine(self):
         shutil.rmtree(self.sentinel)
