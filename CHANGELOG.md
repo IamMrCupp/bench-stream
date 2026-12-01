@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.4](https://github.com/IamMrCupp/bench-stream/compare/v0.5.3...v0.5.4) (2026-12-01)
+
+
+### Bug Fixes
+
+* **obs:** launcher always reaches OBS even if a marker can't be removed ([59a7053](https://github.com/IamMrCupp/bench-stream/commit/59a705332d2c1e6a698ab092e72bb501b7776432))
+* **obs:** launcher clears a stale crash marker and starts OBS under X11 ([f1a969b](https://github.com/IamMrCupp/bench-stream/commit/f1a969b64ff039abeb614ebb867bd1aa03e53b54))
+
 ## [0.5.3](https://github.com/IamMrCupp/bench-stream/compare/v0.5.2...v0.5.3) (2026-11-28)
 
 
