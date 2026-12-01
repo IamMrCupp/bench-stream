@@ -26,6 +26,7 @@ jobs:
       - run: python3 tests/test_obs_sceneswitch.py
       - run: python3 tests/test_mevo_watch.py
       - run: python3 tests/test_install.py
+      - run: python3 tests/test_obs_launch.py
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: python3 tests/test_mevo_relay.py
 
@@ -34,6 +35,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: shellcheck
-        run: shellcheck -S warning install.sh bin/pixy-tune bin/mevo-relay
+        run: shellcheck -S warning install.sh bin/pixy-tune bin/mevo-relay bin/obs-launch
       - name: Python scripts compile
         run: for f in bin/obsctl bin/obs-golive bin/obs-micwatch bin/obs-sceneswitch bin/mevo-watch bin/pixy-track; do python3 -m py_compile "$f"; done

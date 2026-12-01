@@ -43,6 +43,13 @@ class UserInstall(unittest.TestCase):
         self.run_install()
         self.assertNotIn(dst, self.run_install("--diff"))
 
+    def test_obs_launcher_and_its_script_are_installed(self):
+        self.run_install()
+        script = os.path.join(self.home, ".local", "bin", "obs-launch")
+        entry = os.path.join(self.home, ".local", "share", "applications", "com.obsproject.Studio.desktop")
+        self.assertEqual(stat.S_IMODE(os.stat(script).st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE(os.stat(entry).st_mode), 0o644)
+
     def test_install_never_starts_or_restarts_anything(self):
         self.run_install()
         with open(self.calls) as f:
