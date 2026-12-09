@@ -4,7 +4,8 @@
 Runs as a user service. It listens to the OBS on this machine over obs-websocket
 and does two things:
 
-  main stream started  -> wait a few seconds, then start each Aitum output
+  main stream started  -> reload the alert browser sources, wait a few seconds,
+                          then start each Aitum output
   main stream stopped  -> stop each Aitum output that is still running
 
 Once the outputs are started, it checks that the overhead camera's input
@@ -13,6 +14,12 @@ that input reporting it's playing, but a screenshot of it fails (code 702). If
 every try fails that way, it logs a loud warning and puts up a critical desktop
 notification. Any other error is logged as "couldn't check", and a stop that
 arrives during the check cancels the warning. It never stops the stream over it: you're live, it just tells you.
+
+The reload is OBS's "Refresh cache of current page" on every browser source whose
+name starts with OBS_GOLIVE_REFRESH (default "Alerts "). Alert pages that have been
+open for hours can leave static streaks in the composited scene (#46); a fresh
+load at go-live clears them before anyone is watching closely. A source that
+won't refresh is logged and skipped.
 
 It never starts the main stream, and it does nothing when it attaches to an OBS
 that is already live: it only reacts to you pressing Start or Stop Streaming.
@@ -23,6 +30,8 @@ Settings (environment):
   OBS_GOLIVE_MEVO    input to check renders a frame on go-live (default "Mevo SRT"; "" skips it)
   OBS_GOLIVE_MEVO_TRIES  screenshots to try before warning (default 3)
   OBS_GOLIVE_MEVO_GAP    seconds between them (default 2)
+  OBS_GOLIVE_REFRESH  name prefix of the browser sources to reload on go-live
+                      (default "Alerts "; "" skips it)
 
 Reads the port and password from OBS's own config; never prints the password.
 """
@@ -39,6 +48,8 @@ RETRY = float(os.environ.get("OBS_GOLIVE_RETRY", "5"))
 MEVO = os.environ.get("OBS_GOLIVE_MEVO", "Mevo SRT")
 MEVO_TRIES = max(1, int(os.environ.get("OBS_GOLIVE_MEVO_TRIES", "3")))
 MEVO_GAP = float(os.environ.get("OBS_GOLIVE_MEVO_GAP", "2"))
+REFRESH = os.environ.get("OBS_GOLIVE_REFRESH", "Alerts ")
+BROWSER = "browser_source"
 NOT_FOUND = 600  # obs-websocket RequestStatus::ResourceNotFound
 RENDER_FAILED = 702  # RequestStatus::RequestProcessingFailed: what a dead feed gets
 VENDOR = "aitum-multistream"
@@ -180,6 +191,22 @@ async def check_mevo(obs):
             f"'{MEVO}' renders no frame. Power cycle the Mevo; the stream keeps going.")
 
 
+async def refresh_alerts(obs):
+    """Reload every browser source whose name starts with REFRESH, bypassing the cache."""
+    if not REFRESH:
+        return
+    ok, resp = await obs.request("GetInputList", {"inputKind": BROWSER})
+    if not ok:
+        log(f"couldn't list browser sources (code {obs.status.get('code')}); not refreshing the alerts")
+        return
+    names = [i["inputName"] for i in resp.get("inputs", []) if i.get("inputName", "").startswith(REFRESH)]
+    if not names:
+        log(f"no browser source named '{REFRESH}...'; nothing to refresh")
+    for name in names:
+        ok, _ = await obs.request("PressInputPropertiesButton", {"inputName": name, "propertyName": "refreshnocache"})
+        log(f"refresh '{name}':", "ok" if ok else f"FAILED (code {obs.status.get('code')})")
+
+
 async def start_all(obs):
     """Start the Aitum outputs. Returns False if the main stream stopped during the delay."""
     if DELAY:
@@ -220,6 +247,7 @@ async def session(url, password):
             state = ev.get("eventData", {}).get("outputState")
             if state == STARTED:
                 log("main stream started")
+                await refresh_alerts(obs)
                 if await start_all(obs):
                     await check_mevo(obs)
             elif state == STOPPED:

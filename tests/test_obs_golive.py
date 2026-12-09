@@ -3,7 +3,8 @@
 
 The fake speaks just enough obs-websocket v5 (with password auth) and Aitum's
 vendor requests to prove what the helper does on go-live and on stop, plus
-GetSourceScreenshot for the overhead camera check. It never touches the real OBS
+GetSourceScreenshot for the overhead camera check, and the browser-source refresh
+of the alert overlays. It never touches the real OBS
 and never puts up a real desktop notification.
 """
 import asyncio, base64, hashlib, importlib.machinery, importlib.util, json, os, sys, tempfile
@@ -13,11 +14,15 @@ import websockets
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "bin", "obs-golive")
 PASSWORD = "test-password"
+# The browser sources on the bench's scene collection (2026-12-08).
+BENCH_BROWSERS = ("Now Playing", "Chat Overlay", "HUD Meter", "Alerts YouTube", "Alerts Twitch",
+                  "Alerts Twitch Native", "Intro Screen")
 
 
 def load(conf_path):
     os.environ.update(OBS_GOLIVE_CONF=conf_path, OBS_GOLIVE_DELAY="0.05", OBS_GOLIVE_RETRY="0.05",
-                      OBS_GOLIVE_MEVO="Mevo SRT", OBS_GOLIVE_MEVO_TRIES="3", OBS_GOLIVE_MEVO_GAP="0.05")
+                      OBS_GOLIVE_MEVO="Mevo SRT", OBS_GOLIVE_MEVO_TRIES="3", OBS_GOLIVE_MEVO_GAP="0.05",
+                      OBS_GOLIVE_REFRESH="Alerts ")
     loader = importlib.machinery.SourceFileLoader("obs_golive", SCRIPT)
     spec = importlib.util.spec_from_loader("obs_golive", loader)
     mod = importlib.util.module_from_spec(spec)
@@ -28,7 +33,8 @@ def load(conf_path):
 
 
 class FakeObs:
-    def __init__(self, aitum=("YouTube Output", "Kick Output"), running=(), main_live=False, mevo=("ok",)):
+    def __init__(self, aitum=("YouTube Output", "Kick Output"), running=(), main_live=False, mevo=("ok",),
+                 browsers=BENCH_BROWSERS, refresh_fails=(), list_fails=False):
         self.aitum = list(aitum)
         self.running = set(running)  # aitum names currently running
         self.main_live = main_live
@@ -43,6 +49,11 @@ class FakeObs:
         self.shots = []  # sourceName of each GetSourceScreenshot
         self.stream_requests = []  # any request that would start or stop the main stream
         self.logs, self.notes = [], []
+        self.browsers = list(browsers)
+        self.refresh_fails = set(refresh_fails)  # browser sources whose refresh button errors
+        self.list_fails = list_fails
+        self.order = []  # "refresh:<name>" and "start:<name>", in the order they happened
+        self.refreshed = []  # inputName of each refreshnocache press
 
     async def handler(self, ws):
         salt, challenge = "salt", "challenge"
@@ -75,6 +86,24 @@ class FakeObs:
                         ok, code = False, 703
                     else:
                         resp = {"imageData": "data:image/png;base64,AAAA"}
+                elif kind == "GetInputList":
+                    if self.list_fails:
+                        ok, code = False, 703
+                    else:
+                        kinds = {"inputKind": "browser_source", "unversionedInputKind": "browser_source"}
+                        inputs = [dict(inputName=n, **kinds) for n in self.browsers]
+                        if data.get("inputKind") not in (None, "browser_source"):
+                            inputs = []
+                        resp = {"inputs": inputs}
+                elif kind == "PressInputPropertiesButton":
+                    name = data.get("inputName")
+                    if name not in self.browsers:
+                        ok, code = False, 600
+                    elif data.get("propertyName") != "refreshnocache" or name in self.refresh_fails:
+                        ok, code = False, 703
+                    else:
+                        self.refreshed.append(name)
+                        self.order.append("refresh:" + name)
                 elif kind == "GetStreamStatus":
                     resp = {"outputActive": self.main_live}
                 elif kind == "GetOutputList":
@@ -88,6 +117,8 @@ class FakeObs:
                     elif rt in ("start_output", "stop_output"):
                         name = rd.get("output")
                         self.calls.append((rt, name))
+                        if rt == "start_output":
+                            self.order.append("start:" + name)
                         (self.running.add if rt == "start_output" else self.running.discard)(name)
                         inner = {"success": True}
                     else:
@@ -125,6 +156,7 @@ async def run(fake, body, password=PASSWORD):
         mod = load(f.name)
         mod.log = lambda *a: fake.logs.append(" ".join(map(str, a)))
         mod.notify = lambda *a: fake.notes.append(a)
+        fake.mod = mod
         task = asyncio.create_task(mod.main())
         try:
             await body(fake)
@@ -295,6 +327,79 @@ async def test_another_error_says_it_could_not_check_instead_of_camera_down():
         assert fake.notes == [], fake.notes
         assert any("703" in l for l in fake.logs), fake.logs
     await run(FakeObs(mevo=("other",)), body)
+
+
+ALERTS = ["Alerts YouTube", "Alerts Twitch", "Alerts Twitch Native"]
+
+
+async def test_go_live_refreshes_only_the_alert_sources_before_starting_outputs():
+    async def body(fake):
+        await until(lambda: fake.clients)
+        await fake.emit_stream(True)
+        await until(lambda: len(fake.calls) == 2)
+        assert fake.refreshed == ALERTS, fake.refreshed
+        assert fake.order[:3] == ["refresh:" + n for n in ALERTS], fake.order
+        assert fake.stream_requests == [], fake.stream_requests
+    await run(FakeObs(), body)
+
+
+async def test_attaching_to_a_live_obs_refreshes_nothing():
+    async def body(fake):
+        await until(lambda: fake.clients)
+        await asyncio.sleep(0.3)
+        assert fake.refreshed == [], fake.refreshed
+    await run(FakeObs(main_live=True), body)
+
+
+async def test_stopping_the_stream_refreshes_nothing():
+    async def body(fake):
+        await until(lambda: fake.clients)
+        await fake.emit_stream(False)
+        await until(lambda: fake.calls)
+        await asyncio.sleep(0.2)
+        assert fake.refreshed == [], fake.refreshed
+    await run(FakeObs(running={"YouTube Output"}, main_live=True), body)
+
+
+async def test_a_source_that_will_not_refresh_is_logged_and_the_rest_still_go():
+    async def body(fake):
+        await until(lambda: fake.clients)
+        await fake.emit_stream(True)
+        await until(lambda: len(fake.calls) == 2)
+        assert fake.refreshed == ["Alerts YouTube", "Alerts Twitch Native"], fake.refreshed
+        assert any("Alerts Twitch'" in l and "FAILED" in l and "703" in l for l in fake.logs), fake.logs
+        assert fake.notes == [], fake.notes
+    await run(FakeObs(refresh_fails={"Alerts Twitch"}), body)
+
+
+async def test_no_alert_sources_says_so_and_goes_live_anyway():
+    async def body(fake):
+        await until(lambda: fake.clients)
+        await fake.emit_stream(True)
+        await until(lambda: len(fake.calls) == 2)
+        assert fake.refreshed == [], fake.refreshed
+        assert any("nothing to refresh" in l for l in fake.logs), fake.logs
+    await run(FakeObs(browsers=("Now Playing", "Chat Overlay")), body)
+
+
+async def test_a_failed_source_list_skips_the_refresh_and_goes_live_anyway():
+    async def body(fake):
+        await until(lambda: fake.clients)
+        await fake.emit_stream(True)
+        await until(lambda: len(fake.calls) == 2)
+        assert fake.refreshed == [], fake.refreshed
+        assert any("couldn't list browser sources" in l and "703" in l for l in fake.logs), fake.logs
+    await run(FakeObs(list_fails=True), body)
+
+
+async def test_an_empty_prefix_turns_the_refresh_off():
+    async def body(fake):
+        await until(lambda: fake.clients)
+        fake.mod.REFRESH = ""
+        await fake.emit_stream(True)
+        await until(lambda: len(fake.calls) == 2)
+        assert fake.refreshed == [], fake.refreshed
+    await run(FakeObs(), body)
 
 
 if __name__ == "__main__":
