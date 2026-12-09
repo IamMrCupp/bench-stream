@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.5](https://github.com/IamMrCupp/bench-stream/compare/v0.5.4...v0.5.5) (2026-12-09)
+
+
+### Bug Fixes
+
+* **golive:** reload the alert browser sources when the stream goes live ([c20ce36](https://github.com/IamMrCupp/bench-stream/commit/c20ce36238a4a3ba69f497e32abe4aa0f4c91786))
+
 ## [0.5.4](https://github.com/IamMrCupp/bench-stream/compare/v0.5.3...v0.5.4) (2026-12-01)
 
 
