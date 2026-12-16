@@ -14,8 +14,9 @@ None of it is big enough for a repo of its own, and all of it used to live only 
 | [`obs-sceneswitch`](bin/obs-sceneswitch) | Watches the overhead camera and switches to the scope scene when the scope arm swings over the work, back when it's parked. Also follows window focus: PulseView, OpenBoardView and Burnwright each get their scene, the HUD goes back to the cameras. The arm needs calibrating first — `obs-sceneswitch calibrate in` / `parked` | `obs-sceneswitch.service` |
 | [`mevo-relay`](bin/mevo-relay) | Passes the Mevo's SRT feed on to OBS with the audio taken out. The Mevo always sends an audio track, even with every mic off in its app, and its drift pushes OBS's audio buffering to the 960 ms maximum. The video is copied, not re-encoded, to `udp://127.0.0.1:4202` | `mevo-relay.service` |
 | [`mevo-watch`](bin/mevo-watch) | Puts a desktop notification up when the relay has had no video for a minute: the Mevo is down and needs a power cycle. One per outage, and it says when the feed is back. OBS's "Mevo SRT" input keeps saying it's playing through all of that, so nothing else tells you | `mevo-watch.service` |
+| [`obs-launch`](bin/obs-launch) | Starts OBS under X11, so its browser docks work. If OBS isn't running, it first removes the crash markers a crash on close leaves behind, so the next start doesn't stop at "Crash or unclean shutdown detected". The OBS menu entry runs it | OBS menu entry |
 | [`kde/kwin`](kde/kwin) | A KWin script that tells `obs-sceneswitch` which app just got focus. OBS runs under XWayland and can't see native Wayland windows; KWin can | KWin script |
-| [`kde/applications`](kde/applications) | Meta+1 to Meta+7 pick a scene by hand: Overhead, Scope, Chip Programmer, Board View, Logic Analyzer, Terminal, Browser | KDE global shortcuts |
+| [`kde/applications`](kde/applications) | Meta+1 to Meta+7 pick a scene by hand: Overhead, Scope, Chip Programmer, Board View, Logic Analyzer, Terminal, Browser. Also the OBS menu entry, which runs `obs-launch` | KDE global shortcuts, app menu |
 | [`pixy-tune`](bin/pixy-tune) | Manual exposure and white balance for the EMEET PIXY, which forgets both on replug | udev, on plug-in |
 | [`pixy-track`](bin/pixy-track) | The PIXY's AI tracking on, off or status, over its vendor HID interface | udev, on plug-in |
 | [`multichat.service`](systemd/user/multichat.service) | Runs the merged Twitch + YouTube chat overlay from [IamMrCupp/megarohas_multichat](https://github.com/IamMrCupp/megarohas_multichat), checked out at `~/.local/share/multichat`. The code lives in that fork, not here | User service |
@@ -60,6 +61,33 @@ The relay asks for 300 ms of SRT latency (`latency=300000`, in microseconds). Th
 ```sh
 journalctl --user -u mevo-relay --since -1h | grep -c RCV-DROPPED
 ```
+
+### Starting OBS
+
+`./install.sh` puts `obs-launch` in `~/.local/bin` and `com.obsproject.Studio.desktop` in `~/.local/share/applications`, where it replaces the OBS entry the package ships. Start OBS from the menu and you get the two things `obs-launch` does:
+
+- **X11 mode.** It sets `QT_QPA_PLATFORM=xcb`. OBS's native Wayland mode has no browser docks, so Chat Reply, Stream Info and the Twitch docks are gone without it.
+- **No crash prompt.** OBS writes a marker in `~/.config/obs-studio/.sentinel/run_*` while it runs and removes it on a clean exit. On the bench it crashes on close, so the marker stays, and the next start stops at "Crash or unclean shutdown detected". When no `obs` process is running, `obs-launch` deletes those markers first. While OBS runs they're its own, so it leaves them alone.
+
+The tradeoff: OBS no longer offers to start in safe mode after a crash. When it crashes on every close, that offer only gets in the way.
+
+**The crash on close isn't fixed.** It's somewhere in OBS's packaging or its browser engine, cause unknown. `obs-launch` only clears the prompt it leaves behind.
+
+**Start OBS one way, every time.** The screen-share portal saves each window-capture pick under the app ID of whoever asked, and it reads that ID from the systemd unit OBS runs in. Restoring a pick also rewrites it to the app that restored it. Start OBS from the menu once and from a terminal the next time, and the second start re-saves the picks under a different ID — the next menu start finds none and every window capture is empty.
+
+From a shell or over SSH, start it in a unit named the way the menu names it:
+
+```sh
+systemd-run --user --collect --unit="app-com.obsproject.Studio@$(cat /proc/sys/kernel/random/uuid | tr -d -).service" ~/.local/bin/obs-launch
+```
+
+And stop it with:
+
+```sh
+systemctl --user stop 'app-com.obsproject.Studio@*.service'
+```
+
+**Open the captured windows first.** A window capture only finds a window that's open when OBS starts. Start the apps OBS captures, then OBS.
 
 ### Window captures after an OBS restart
 
@@ -120,10 +148,11 @@ python3 tests/test_obs_micwatch.py
 python3 tests/test_obs_sceneswitch.py
 python3 tests/test_mevo_watch.py
 python3 tests/test_install.py      # Linux: runs install.sh against a throwaway HOME
+python3 tests/test_obs_launch.py   # the crash-marker cleanup in obs-launch
 python3 tests/test_mevo_relay.py   # needs ffmpeg; the SRT test runs where ffmpeg has SRT, as on the bench
 ```
 
-CI runs all six on every pull request.
+CI runs all seven on every pull request.
 
 ## Credit
 

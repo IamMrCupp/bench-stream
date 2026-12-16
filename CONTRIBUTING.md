@@ -43,5 +43,20 @@ python3 tests/test_obs_micwatch.py
 python3 tests/test_obs_sceneswitch.py
 python3 tests/test_mevo_watch.py
 python3 tests/test_install.py      # Linux
+python3 tests/test_obs_launch.py
 python3 tests/test_mevo_relay.py   # needs ffmpeg
 ```
+
+## Keeping a PR branch current
+
+Don't merge `main` into a PR branch just to keep it current — the merge commit at the end already brings the two together. Merge `main` in only when there's a conflict, or when a throwaway local merge shows the two don't work together.
+
+Check release-please before a PR merges if a release landed on `main` while the PR was open, and always if you merged `main` in. It reads `main`'s history newest-first and stops at the last release, so a PR commit dated before that release can get skipped and never reach the changelog. Compare the dates:
+
+```sh
+git fetch origin --tags
+git log -1 --format='%cI %s' "$(git describe --tags --abbrev=0 origin/main)"
+git log --no-merges --format='%cI %h %s' origin/main..HEAD
+```
+
+For each PR commit older than the release, add it to the PR body inside a `BEGIN_COMMIT_OVERRIDE` / `END_COMMIT_OVERRIDE` block, one Conventional Commits line per commit. List only the commits it can't see.
