@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.6](https://github.com/IamMrCupp/bench-stream/compare/v0.5.5...v0.5.6) (2026-12-24)
+
+
+### Bug Fixes
+
+* **network:** check NetworkManager loaded the camera profile, compare it through sudo, tighten the root test ([e55f98d](https://github.com/IamMrCupp/bench-stream/commit/e55f98dae21a4346540c2fa600f2d100b137980c))
+* **network:** give the thermal camera's USB link a fixed address so DHCP stops renewing ([a12708c](https://github.com/IamMrCupp/bench-stream/commit/a12708cd0264a754d4ce3ab75f5ec7d0a5d2dafd))
+
 ## [0.5.5](https://github.com/IamMrCupp/bench-stream/compare/v0.5.4...v0.5.5) (2026-12-09)
 
 
