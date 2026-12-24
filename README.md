@@ -20,6 +20,7 @@ None of it is big enough for a repo of its own, and all of it used to live only 
 | [`pixy-track`](bin/pixy-track) | The PIXY's AI tracking on, off or status, over its vendor HID interface | udev, on plug-in |
 | [`multichat.service`](systemd/user/multichat.service) | Runs the merged Twitch + YouTube chat overlay from [IamMrCupp/megarohas_multichat](https://github.com/IamMrCupp/megarohas_multichat), checked out at `~/.local/share/multichat`. The code lives in that fork, not here | User service |
 | [`udev/`](udev) | Keep the PIXY awake and re-tune it on plug-in | udev |
+| [`networkmanager/`](networkmanager/system-connections) | A fixed address for the thermal camera's USB network link, so its 30 s DHCP lease stops filling the journal | NetworkManager profile |
 | [`pipewire/client.conf.d`](pipewire/client.conf.d) | Keeps PipeWire's realtime module out of xdg-desktop-portal's own connections. Without it, only one or two of OBS's five window captures come back after an OBS restart | PipeWire client config |
 
 Every OBS helper reads the websocket port and password from OBS's own config. Nothing here stores or prints the password.
@@ -37,7 +38,7 @@ cd ~/Code/bench-stream
 
 ./install.sh --diff          # what would change — run this first on a bench that already has them
 ./install.sh                 # scripts, user units, KDE bits and the PipeWire drop-in
-sudo ./install.sh --system   # pixy-* and the udev rules
+sudo ./install.sh --system   # pixy-*, the udev rules and the thermal camera's network profile
 systemctl --user enable --now obs-golive obs-micwatch obs-sceneswitch mevo-relay mevo-watch
 ```
 
@@ -109,6 +110,23 @@ A shortcut for a scene OBS doesn't have yet does nothing.
 
 `obs-sceneswitch`'s calibration pictures stay in `~/.local/share/scene-switch` on the bench. They're frames of the bench camera, so they don't belong in a public repo.
 
+### The thermal camera's network link
+
+Since firmware 26.47.0, the Sipeed T256s thermal camera also shows up as a USB network link (`cdc_ncm`, `enx06079be389b2`) and runs its own DHCP server — with a **30 s lease**. NetworkManager renews every 15 s and each renewal starts `NetworkManager-dispatcher` over D-Bus, which on one day came to 86% of the system journal. Under the 500M cap that left about two weeks of history.
+
+`bench-thermal-camera.nmconnection` gives the link a fixed `192.168.17.2/24` instead: matched on the camera's MAC, no gateway, no DNS, never the default route. No DHCP means no renewals. The camera's web page and API stay at `192.168.17.1`.
+
+It installs to `/usr/lib/NetworkManager/system-connections`, root-only (NetworkManager ignores a keyfile anyone else can read). Not `/etc/NetworkManager/system-connections`: on Ubuntu, every `network-manager` upgrade moves keyfiles from there into `/etc/netplan` and deletes them, and `install.sh --diff` would lose track of it. For the same reason, change it here and reinstall instead of using `nmcli connection modify`. That writes a copy to `/etc/netplan/90-NM-<uuid>.yaml`, which `install.sh` can't see. And don't `nmcli connection delete` it: a profile under `/usr/lib` can't be deleted, so NetworkManager leaves a `/etc/NetworkManager/system-connections/<uuid>.nmmeta` link to `/dev/null` that hides it, and reinstalling won't bring it back. `install.sh --system` checks where NetworkManager loaded the profile from and says so if either has happened. To undo a modify, remove the netplan file, then `sudo netplan generate && nmcli connection reload`. To undo a delete, remove the `.nmmeta`, then `nmcli connection reload`.
+
+`install.sh --system` reloads NetworkManager's profiles but leaves the link alone. If an older profile is bound to the same link — on the bench, the auto-made `Wired connection 2` — it names it. The shipped profile has the higher autoconnect-priority, so it wins whenever the link comes up. To change over now and drop the old one:
+
+```sh
+nmcli connection up bench-thermal-camera
+nmcli connection delete "Wired connection 2"
+nmcli -f DHCP4 dev show enx06079be389b2     # empty: no lease
+curl -s http://192.168.17.1/api/version     # the camera still answers
+```
+
 ## Tests
 
 The OBS helpers are tested against a fake OBS — the tests never touch a real one.
@@ -119,7 +137,7 @@ python3 tests/test_obs_golive.py
 python3 tests/test_obs_micwatch.py
 python3 tests/test_obs_sceneswitch.py
 python3 tests/test_mevo_watch.py
-python3 tests/test_install.py      # Linux: runs install.sh against a throwaway HOME
+python3 tests/test_install.py      # Linux: runs install.sh against a throwaway HOME; the --system part runs on GitHub Actions only
 python3 tests/test_mevo_relay.py   # needs ffmpeg; the SRT test runs where ffmpeg has SRT, as on the bench
 ```
 
