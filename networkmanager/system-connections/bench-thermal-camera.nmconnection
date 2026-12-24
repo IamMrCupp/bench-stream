@@ -1,0 +1,31 @@
+# The Sipeed T256s thermal camera's USB network link (cdc_ncm, enx06079be389b2).
+# Its firmware runs a DHCP server with a 30 s lease, so DHCP renews every 15 s
+# and each renewal fills the journal. A fixed address stops the renewals. The
+# camera's web page and API stay at 192.168.17.1.
+#
+# Matched on the camera's MAC, not the interface name. No gateway and no DNS:
+# this link reaches the camera and nothing else.
+#
+# Installed by `sudo ./install.sh --system` into
+# /usr/lib/NetworkManager/system-connections, root-only (0600) or NetworkManager
+# ignores it. Edit it here and reinstall, not with `nmcli connection modify`:
+# that writes a copy to /etc/netplan/90-NM-<uuid>.yaml, which install.sh can't see.
+
+[connection]
+id=bench-thermal-camera
+uuid=c2b71737-0755-4498-889b-308bd0f513c0
+type=ethernet
+autoconnect-priority=100
+
+[ethernet]
+mac-address=06:07:9B:E3:89:B2
+
+[ipv4]
+method=manual
+address1=192.168.17.2/24
+never-default=true
+ignore-auto-dns=true
+ignore-auto-routes=true
+
+[ipv6]
+method=link-local
