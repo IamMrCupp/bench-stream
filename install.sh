@@ -46,13 +46,18 @@ pairs() {  # "source target" per line, for the part asked for
     esac
 }
 
+kf() {  # kf FILE SECTION KEY: one value from a keyfile, read from its own section only
+    sed -n "/^\[$2\]/,/^\[/s/^$3=//p" "$1"
+}
+
 nm_others() (  # "uuid name" of any other NetworkManager profile bound to keyfile $1's link
-    uuid=$(sed -n 's/^uuid=//p' "$1")
-    mac=$(sed -n 's/^mac-address=//p' "$1" | tr 'A-F' 'a-f')
+    uuid=$(kf "$1" connection uuid)
+    mac=$(kf "$1" ethernet mac-address | tr 'A-F' 'a-f')
     [ -n "$mac" ] || exit 0
     ifname="enx$(echo "$mac" | tr -d :)"  # systemd names a USB NIC after its MAC
     nmcli -t -f UUID,TYPE connection show | while IFS=: read -r u t; do
-        [ "$t" = 802-3-ethernet ] && [ "$u" != "$uuid" ] || continue
+        case "$t" in 802-3-ethernet | ethernet) ;; *) continue ;; esac
+        [ "$u" != "$uuid" ] || continue
         bound=$(nmcli -g connection.interface-name,802-3-ethernet.mac-address connection show "$u" |
             tr -d '\\' | tr 'A-F' 'a-f' | tr '\n' ' ')
         case " $bound " in
@@ -69,7 +74,16 @@ case "${1:-}" in
         if [ ! -e "$dst" ]; then
             echo "not installed: $dst"
         elif [ ! -r "$dst" ]; then
-            echo "root only:     $dst (compare with: sudo diff -u $dst $src)"
+            # The NetworkManager profile is root-only. Compare through sudo if it
+            # needs no password, else say how.
+            if sudo -n true 2>/dev/null; then
+                if ! sudo -n cmp -s "$src" "$dst"; then
+                    echo "differs:       $dst"
+                    sudo -n diff -u "$dst" "$src" || true
+                fi
+            else
+                echo "root only:     $dst (compare with: sudo diff -u '$dst' '$src')"
+            fi
         elif ! cmp -s "$src" "$dst"; then
             echo "differs:       $dst"
             diff -u "$dst" "$src" || true
@@ -91,7 +105,20 @@ case "${1:-}" in
         if nmcli connection reload; then
             echo "NetworkManager profiles reloaded. A link changes over the next time it comes up."
             for n in "$HERE"/networkmanager/system-connections/*.nmconnection; do
-                id=$(sed -n 's/^id=//p' "$n")
+                id=$(kf "$n" connection id)
+                uuid=$(kf "$n" connection uuid)
+                # reload succeeds even when NetworkManager skipped the file, so ask
+                # where the profile came from.
+                from=$(nmcli -t -f UUID,FILENAME connection show | sed -n "s/^$uuid://p")
+                if [ -z "$from" ]; then
+                    echo "NetworkManager didn't load $id. Look in: journalctl -u NetworkManager." >&2
+                    echo "  A profile deleted with nmcli leaves /etc/NetworkManager/system-connections/$uuid.nmmeta: remove it and reload (see README)." >&2
+                    continue
+                elif [ "$from" != "$NMCONN/$(basename "$n")" ]; then
+                    echo "$id is loaded from $from, which hides the installed one." >&2
+                    echo "  An nmcli-modified copy does that: see README for removing it." >&2
+                    continue
+                fi
                 echo "  To change over now: nmcli connection up $id"
                 nm_others "$n" | while read -r u name; do
                     echo "  '$name' ($u) is bound to the same link. $id wins when the link comes up"
