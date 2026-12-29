@@ -4,6 +4,8 @@ The small stuff that keeps the repair bench's stream running — OBS helpers, th
 
 None of it is big enough for a repo of its own, and all of it used to live only on the bench. **Now it lives here, and the bench gets it from here.**
 
+> **Status: mostly from the OBS days.** The bench streams with [Castwright](https://github.com/castwright/castwright) now, and the user services below are switched off there. Which pieces get retired is tracked in [#59](https://github.com/IamMrCupp/bench-stream/issues/59). The PIXY tools, the udev rules and the thermal camera's network profile don't depend on OBS, and they stay.
+
 ## What's in it
 
 | Piece | What it does | Runs as |
@@ -39,6 +41,7 @@ cd ~/Code/bench-stream
 ./install.sh --diff          # what would change — run this first on a bench that already has them
 ./install.sh                 # scripts, user units, KDE bits and the PipeWire drop-in
 sudo ./install.sh --system   # pixy-*, the udev rules and the thermal camera's network profile
+# only if you stream with OBS:
 systemctl --user enable --now obs-golive obs-micwatch obs-sceneswitch mevo-relay mevo-watch
 ```
 
@@ -134,6 +137,7 @@ The OBS helpers are tested against a fake OBS — the tests never touch a real o
 ```sh
 pip install websockets pillow
 python3 tests/test_obs_golive.py
+python3 tests/test_obs_launch.py
 python3 tests/test_obs_micwatch.py
 python3 tests/test_obs_sceneswitch.py
 python3 tests/test_mevo_watch.py
@@ -141,7 +145,7 @@ python3 tests/test_install.py      # Linux: runs install.sh against a throwaway 
 python3 tests/test_mevo_relay.py   # needs ffmpeg; the SRT test runs where ffmpeg has SRT, as on the bench
 ```
 
-CI runs all six on every pull request.
+CI runs all seven on every pull request.
 
 ## Credit
 
