@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.7](https://github.com/IamMrCupp/bench-stream/compare/v0.5.6...v0.5.7) (2026-12-29)
+
+
+### Documentation
+
+* the bench streams with Castwright now ([0a01ccb](https://github.com/IamMrCupp/bench-stream/commit/0a01ccb76baf3fc087619566848e6be923cf9989))
+* the bench streams with Castwright now ([690a1cf](https://github.com/IamMrCupp/bench-stream/commit/690a1cf8d32f7ef0d09c6b748a30b58a0c3c2225))
+
 ## [0.5.6](https://github.com/IamMrCupp/bench-stream/compare/v0.5.5...v0.5.6) (2026-12-24)
 
 
